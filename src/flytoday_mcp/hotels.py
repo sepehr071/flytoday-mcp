@@ -144,21 +144,22 @@ def _avail_body(
 def _hotel_place(loc: dict[str, Any]) -> dict[str, Any] | None:
     g = loc.get("geographies") or {}
     country = (g.get("country") or {}).get("id")
+    city = g.get("city") or {}
     extra = loc.get("extra") or {}
     if "hotel" in g:
         h = g["hotel"]
         row = {
             "kind": "hotel",
             "hotel_id": int(h["id"]),
-            "city_id": (g.get("city") or {}).get("id"),
+            "city_id": city.get("id"),
             "stars": _float(extra.get("rating")),
         }
+    elif city.get("id") and ("region" not in g or (loc.get("isDomestic") and extra.get("regionTypeName") == "City")):
+        h = city
+        row = {"kind": "city", "city_id": int(h["id"]), "hotels": extra.get("properties")}
     elif "region" in g:
         h = g["region"]
         row = {"kind": "region", "region_code": str(h["id"]), "hotels": extra.get("properties")}
-    elif "city" in g:
-        h = g["city"]
-        row = {"kind": "city", "city_id": int(h["id"]), "hotels": extra.get("properties")}
     else:
         return None
     row.update(name_fa=h.get("nameFa"), name=h.get("name"), country_code=country)
@@ -185,9 +186,10 @@ async def ft_find_hotel_place(
         term = query.strip()
         calls = [
             api(
-                "/Hotel/Search",
-                {"searchTerm": term, "pageNumber": 1, "pageSize": limit, "isDomestic": str(domestic).lower()},
+                "/Hotel/RegionHybridSearch",
                 origin=PLACES,
+                method="POST",
+                json={"searchTerm": term, "pageNumber": 1, "pageSize": limit, "isDomestic": domestic},
             )
         ]
         if domestic:
@@ -251,7 +253,7 @@ async def ft_search_hotels(
     city_id: Annotated[int | None, Field(ge=1, description="Iranian city id from ft_find_hotel_place.")] = None,
     region_code: Annotated[
         str | None,
-        Field(pattern=r"^\d{1,10}$", description="Foreign region code from ft_find_hotel_place."),
+        Field(pattern=r"^\d{1,18}$", description="Foreign region code from ft_find_hotel_place."),
     ] = None,
     adults: Adults = 2,
     children_ages: ChildAges = None,

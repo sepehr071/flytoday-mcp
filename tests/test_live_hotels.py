@@ -19,8 +19,9 @@ async def hotel_call(client, name, args):
 
 async def test_ft_find_hotel_place(client):
     data = await call(client, "ft_find_hotel_place", {"query": "مشهد"})
-    assert data["hotels"][0]["city_id"] == 10
-    assert any(h.get("hotel_id") for h in data["hotels"])
+    assert data["hotels"][0]["kind"] == "city" and data["hotels"][0]["city_id"] == 10
+    almas = await call(client, "ft_find_hotel_place", {"query": "الماس 1 مشهد"})
+    assert any(h.get("hotel_id") == 24 and h.get("city_id") == 10 for h in almas["hotels"])
     ramsar = await call(client, "ft_find_hotel_place", {"query": "رامسر"})
     assert "149" in [r["region_code"] for r in ramsar["stay_regions"]]
     istanbul = await call(client, "ft_find_hotel_place", {"query": "Istanbul", "international": True})

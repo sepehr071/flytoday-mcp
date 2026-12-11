@@ -45,9 +45,14 @@ def hotel_routes(api):
 
 
 async def test_find_place_domestic_separates_hotel_and_stay_ids(client, api):
-    api["/Hotel/Search"] = fixture("hotels_place.json")
+    hybrid = fixture("hotels_place.json")
+    geographies = hybrid["locations"][0]["geographies"]
+    geographies["region"] = {**geographies["city"], "id": "114", "type": "Region"}
+    api["/Hotel/RegionHybridSearch"] = hybrid
     api["/Accommodation/SmartSearch"] = fixture("hotels_smart.json")
-    data = (await client.call_tool("ft_find_hotel_place", {"query": "mashhad", "limit": 3})).structured_content
+    result = await client.call_tool("ft_find_hotel_place", {"query": " mashhad ", "limit": 3})
+    assert not result.is_error, result.content[0].text
+    data = result.structured_content
     assert data["hotels"][0] == {
         "kind": "city",
         "city_id": 10,
@@ -59,15 +64,19 @@ async def test_find_place_domestic_separates_hotel_and_stay_ids(client, api):
     assert data["hotels"][1]["kind"] == "hotel" and data["hotels"][1]["hotel_id"] == 209
     assert data["hotels"][1]["stars"] == 5.0
     assert data["stay_regions"][0]["region_code"] == "149" and data["stay_regions"][0]["name"] == "Ramsar"
-    hotel_call, stay_call = api.calls
-    assert hotel_call.url.params["searchTerm"] == "mashhad" and hotel_call.url.params["isDomestic"] == "true"
+    calls = {gateway_path(c): c for c in api.calls}
+    hotel_call = calls["/Hotel/RegionHybridSearch"]
+    assert hotel_call.method == "POST" and not hotel_call.url.params
+    assert body(hotel_call) == {"searchTerm": "mashhad", "pageNumber": 1, "pageSize": 3, "isDomestic": True}
+    assert body(hotel_call)["isDomestic"] is True
     assert hotel_call.headers["x-proxy-origin"].startswith("https://placesearch")
-    assert body(stay_call) == {"searchTerm": "mashhad", "isDomestic": True}
+    assert body(calls["/Accommodation/SmartSearch"]) == {"searchTerm": "mashhad", "isDomestic": True}
 
 
 async def test_find_place_international_has_region_code_and_no_stays(client, api):
-    api["/Hotel/Search"] = fixture("hotels_place_intl.json")
+    api["/Hotel/RegionHybridSearch"] = fixture("hotels_place_intl.json")
     result = await client.call_tool("ft_find_hotel_place", {"query": "Istanbul", "international": True})
+    assert not result.is_error, result.content[0].text
     data = result.structured_content
     assert data["hotels"][0] == {
         "kind": "region",
@@ -77,8 +86,12 @@ async def test_find_place_international_has_region_code_and_no_stays(client, api
         "name": "Istanbul (and vicinity)",
         "country_code": "TR",
     }
+    assert data["hotels"][2]["region_code"] == "654078240806088704"
     assert "stay_regions" not in data and len(api.calls) == 1
-    assert api.calls[0].url.params["isDomestic"] == "false"
+    request = api.calls[0]
+    assert request.method == "POST" and not request.url.params
+    assert body(request) == {"searchTerm": "Istanbul", "pageNumber": 1, "pageSize": 8, "isDomestic": False}
+    assert body(request)["isDomestic"] is False
 
 
 async def test_find_place_popular_keeps_only_the_requested_side(client, api):
@@ -140,12 +153,15 @@ async def test_search_hotels_international_cards_from_region_portfolio(client, a
     search["pricedItineraries"] = search["pricedItineraries"][:3]
     api[AVAIL] = search
     api[PORTFOLIO] = fixture("hotels_portfolio_foreign.json")
-    args = {**HOTEL_ARGS, "region_code": "178267", "international": True, "country_code": "tr", "limit": 25}
-    data = (await client.call_tool("ft_search_hotels", args)).structured_content
+    region_code = "654078240806088704"
+    args = {**HOTEL_ARGS, "region_code": region_code, "international": True, "country_code": "tr", "limit": 25}
+    result = await client.call_tool("ft_search_hotels", args)
+    assert not result.is_error, result.content[0].text
+    data = result.structured_content
     assert [gateway_path(c) for c in api.calls] == [PORTFOLIO, AVAIL]  # one portfolio call, as on the site
-    assert body(api.calls[0]) == {"regionCode": "178267", "cityId": None, "isDomestic": False}
+    assert body(api.calls[0]) == {"regionCode": region_code, "cityId": None, "isDomestic": False}
     b = body(api.calls[1])
-    assert (b["cityId"], b["regionCode"], b["countryCode"], b["isDomestic"]) == (None, "178267", "TR", False)
+    assert (b["cityId"], b["regionCode"], b["countryCode"], b["isDomestic"]) == (None, region_code, "TR", False)
     avist, bufes, palmiye = data["hotels"]
     # the site shows English names abroad; scores and review counts as on the 2026-10-07 results page
     assert avist["name"] == "Avist Hotel Avcilar" and "score" not in avist
