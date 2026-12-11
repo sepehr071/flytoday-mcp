@@ -115,3 +115,16 @@ async def test_train_stops_with_wagon(client, api):
     assert data["stops"][-1] == {"station_code": 191, "name_fa": "مشهد", "arrive": "16:10"}
     assert data["wagon"]["extra_services"][0]["price_toman"] == 142000 and "سیستم تهویه" in data["wagon"]["amenities"]
     assert "fare_source_code" in await error(client, "ft_train_stops", {"fare_source_code": "not hex!"})
+
+
+async def test_train_stops_survive_missing_wagon_and_departure_times(client, api):
+    code = "ab12" * 8
+    data = fixture("trains_stops.json")
+    data["stations"][0]["enterTime"] = None
+    data["stations"][-1]["exitTime"] = None
+    api[f"/V1/DomesticRails/StopStations/{code}"] = data
+    result = await client.call_tool("ft_train_stops", {"fare_source_code": code, "wagon_id": 580510315})
+    assert not result.is_error
+    stops = result.structured_content
+    assert stops["stops"][0]["depart"] == "07:25" and stops["stops"][-1]["arrive"] == "16:10"
+    assert stops["wagon_status"] == "unavailable" and "wagon" not in stops

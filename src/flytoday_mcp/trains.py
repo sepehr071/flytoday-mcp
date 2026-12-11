@@ -217,7 +217,8 @@ async def ft_train_stops(
 ) -> dict[str, Any]:
     """Stops of one train with arrival and departure times, plus (with wagon_id) the class amenities and extra meals.
 
-    Ids expire with their search.
+    Ids expire with their search. If the rail provider cannot find the wagon details, the stops are still returned with
+    `wagon_status: unavailable`.
     """
     data = await api(f"/V1/DomesticRails/StopStations/{fare_source_code}", origin=API) or {}
     raw = data.get("stations") or []
@@ -225,16 +226,23 @@ async def ft_train_stops(
     for n, s in enumerate(raw):
         # ponytail: the source's enter/exit times are swapped for middle stops, so sort them; the first stop only
         # departs (exitTime) and the last only arrives (enterTime).
-        a, b = sorted(filter(None, (_hm(s.get("enterTime")), _hm(s.get("exitTime")))))[:2] or (None, None)
+        a, b = _hm(s.get("enterTime")), _hm(s.get("exitTime"))
         if n == 0:
-            a, b = None, _hm(s.get("exitTime"))
+            a = None
         elif n == len(raw) - 1:
-            a, b = _hm(s.get("enterTime")), None
+            b = None
+        elif a and b:
+            a, b = sorted((a, b))
         stop = {"station_code": s.get("stationCode"), "name_fa": s.get("stationNameFa"), "arrive": a, "depart": b}
         stops.append({k: v for k, v in stop.items() if v})
     out: dict[str, Any] = {"stops": stops}
     if wagon_id:
-        w = await api(f"/V1/DomesticRails/WagonInfo/{wagon_id}", origin=API) or {}
+        try:
+            w = await api(f"/V1/DomesticRails/WagonInfo/{wagon_id}", origin=API) or {}
+        except ApiError as e:
+            if e.status != 404:
+                raise
+            return {**out, "wagon_status": "unavailable"}
         out["wagon"] = {
             "name": w.get("wagonName"),
             "amenities": [a.get("title") for a in w.get("wagonAmenities") or []],
