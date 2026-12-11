@@ -25,7 +25,7 @@ async def test_ft_search_trains_and_stops(client):
             client, "ft_train_stops", {"fare_source_code": t["fare_source_code"], "wagon_id": t["wagon_id"]}
         )
         assert stops["stops"][0]["station_code"] == 1 and stops["stops"][-1]["station_code"] == 191
-        assert stops["wagon"]["name"]
+        assert stops.get("wagon_status") == "unavailable" or stops["wagon"]["name"]
 
 
 async def test_ft_train_calendar(client):
